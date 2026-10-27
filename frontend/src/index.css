@@ -1,0 +1,15 @@
+@tailwind base; @tailwind components; @tailwind utilities;
+@layer base {
+  body { @apply bg-mist text-ink font-sans antialiased; }
+  h1, h2 { @apply font-display; }
+  :focus-visible { @apply outline outline-2 outline-offset-2 outline-brand-600; }
+}
+@layer base {
+  input[type=checkbox] { @apply h-5 w-5 accent-brand-600; }
+  label:has(input[type=checkbox]) { min-height: 44px; }
+  html { -webkit-text-size-adjust: 100%; touch-action: manipulation; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+:root { color-scheme: light; }
+#root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }

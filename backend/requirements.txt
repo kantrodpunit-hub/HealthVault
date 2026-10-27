@@ -1,0 +1,9 @@
+fastapi
+sqlalchemy>=2.0
+pydantic>=2.0
+pyjwt
+uvicorn
+pytest
+httpx
+psycopg[binary]
+tzdata
