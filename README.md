@@ -1,6 +1,13 @@
 # HealthVault (prototype)
 Rule-based decision-support prototype. **It uses no AI, LLM or machine learning.** Every output is meant to be traceable to a named rule, a dataset version or reviewed content. NOT clinically validated; not for real diagnosis or prescribing.
 
+## Quickest way to run it locally (one command)
+    bash run.sh            # first run installs everything and seeds SYNTHETIC demo data; later runs start in seconds; Ctrl-C stops both servers
+    bash run.sh --reset    # rebuild the demo database
+    bash run.sh --lan      # also open it to your local network (e.g. your phone on the same Wi-Fi; home network only, demo logins have a known password)
+    bash run.sh test       # full automated check
+Opens http://localhost:5173. Logs are in `.run/`. Development only (`APP_ENV=development`).
+
 ## Test it on Kali (one command)
 Prerequisites (once): `sudo apt update && sudo apt install -y python3 python3-venv python3-pip nodejs npm curl git`. Node must be 18 or newer (`node -v`); if the Kali package is older, install Node with nvm.
 
