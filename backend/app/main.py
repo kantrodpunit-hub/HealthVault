@@ -30,7 +30,7 @@ async def hv_middleware(request: Request, call_next):
     resp.headers.setdefault("Referrer-Policy", "no-referrer"); resp.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
     if request.url.path not in ("/docs", "/redoc", "/openapi.json"):
         resp.headers.setdefault("Cache-Control", "no-store"); resp.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
-    if config.ENV == "production": resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    if config.IS_PRODUCTION_LIKE: resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     return resp
 @app.get("/health", tags=["ops"])
 def health(): return {"status": "ok"}
@@ -40,7 +40,7 @@ def ready(db: Session = Depends(get_db)):
     except Exception: return JSONResponse({"status": "database unavailable"}, status_code=503)
     return {"status": "ready"}
 
-app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(","),
+app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS,
                    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["Authorization", "Content-Type"])
 Base.metadata.create_all(engine)  # use Alembic migrations for Postgres deployments
 

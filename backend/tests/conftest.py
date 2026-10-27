@@ -1,4 +1,4 @@
-import os; os.environ["DATABASE_URL"] = "sqlite:///./test.db"; os.environ["RATE_LIMIT_PER_MIN"] = "0"
+import os; os.environ["DATABASE_URL"] = "sqlite:///./test.db"; os.environ["RATE_LIMIT_PER_MIN"] = "0"; os.environ["APP_ENV"] = "development"; os.environ.setdefault("SECRET_KEY", "test-only-secret-key-0123456789abcdef-xyz")
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app

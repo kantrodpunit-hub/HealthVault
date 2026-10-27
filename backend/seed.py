@@ -1,9 +1,9 @@
-"""Seed clearly labelled SYNTHETIC demo data. Refuses to run in production.
+"""Seed clearly labelled SYNTHETIC demo data. Refuses to run outside APP_ENV=development.
 Usage: python seed.py [--reset]"""
 import sys
 from app import config, models as m, security
 from app.db import Base, engine, SessionLocal
-if config.ENV == "production": sys.exit("Refusing to seed in production")
+if config.ENV != "development": sys.exit(f"Refusing to seed demo data with APP_ENV={config.ENV}")
 if "--reset" in sys.argv: Base.metadata.drop_all(engine)
 Base.metadata.create_all(engine)
 db = SessionLocal()
