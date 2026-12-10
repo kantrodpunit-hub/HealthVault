@@ -1,4 +1,4 @@
-import { useState, useEffect, FormEvent } from "react"; import { Link, useParams } from "react-router-dom"; import { api } from "../api"; import { useAuth } from "../auth"; import { useMedicineNames } from "../catalog";
+import { useState, useEffect, FormEvent } from "react"; import { Link, useParams } from "react-router-dom"; import { api } from "../api"; import { useAuth } from "../auth"; import { useMedicineNames } from "../catalog"; import { DrugPicker, NO_DRUG, DrugChoice } from "../DrugPicker";
 import { PageHeader, Card, H2, Button, Input, Select, Banner, ErrorMsg, Empty, Spinner, Provenance, useAsync, fmt } from "../ui"; import { ReportCard } from "./LabReports";
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export function DoctorHome({ profileOnly = false }: { profileOnly?: boolean }) {
@@ -27,16 +27,19 @@ export function DoctorHome({ profileOnly = false }: { profileOnly?: boolean }) {
 }
 const FREQ = ["once daily", "twice daily", "three times daily", "four times daily", "at night", "every 8 hours", "as needed"];
 function Prescribe({ pid, onDone }: { pid: string; onDone: () => void }) {
-  const meds = useMedicineNames(); const [f, setF] = useState({ medication: "", dosage: "", frequency: "once daily", duration_days: "7", reason: "", instructions: "" });
+  const meds = useMedicineNames(); const [drug, setDrug] = useState<DrugChoice>(NO_DRUG); const [f, setF] = useState({ dosage: "", frequency: "once daily", duration_days: "7", reason: "", instructions: "" });
   const [warnings, setWarnings] = useState<any[] | null>(null); const [ack, setAck] = useState(false); const [why, setWhy] = useState(""); const [err, setErr] = useState<string | null>(null); const [done, setDone] = useState<any>(null); const [busy, setBusy] = useState(false);
-  const info = meds.find((m) => m.generic === f.medication.trim().toLowerCase() || m.brands.some((b: string) => b.toLowerCase() === f.medication.trim().toLowerCase()));
-  async function submit(e: FormEvent) { e.preventDefault(); setErr(null); setDone(null); setBusy(true);
-    try { const r = await api(`/doctors/me/patients/${pid}/prescriptions`, { method: "POST", body: { ...f, duration_days: Number(f.duration_days), reason: f.reason || null, instructions: f.instructions || null, acknowledge_warnings: ack, override_reason: why || null } });
-      setDone(r); setWarnings(null); setAck(false); setWhy(""); setF({ ...f, medication: "", dosage: "", reason: "", instructions: "" }); onDone();
+  const first = drug.drug?.ingredients[0]?.name.toLowerCase(); const info = drug.drug?.ingredients.length === 1 ? meds.find((m) => m.generic === first) : undefined;   // plain-language note only for single-ingredient products in the curated guide
+  async function submit(e: FormEvent) { e.preventDefault(); setErr(null); setDone(null);
+    if (!drug.drug) { setErr("Pick a medicine from the list."); return; }
+    setBusy(true);
+    try { const r = await api(`/doctors/me/patients/${pid}/prescriptions`, { method: "POST", body: { drug_id: drug.drug.id, ...f, duration_days: Number(f.duration_days), reason: f.reason || null, instructions: f.instructions || null, acknowledge_warnings: ack, override_reason: why || null } });
+      setDone(r); setWarnings(null); setAck(false); setWhy(""); setF({ ...f, dosage: "", reason: "", instructions: "" }); setDrug(NO_DRUG); onDone();
     } catch (x: any) { if (x.status === 409 && x.data?.detail?.warnings) { setWarnings(x.data.detail.warnings); setAck(false); } else setErr(x.message); } finally { setBusy(false); } }
-  const set = (k: string) => (e: any) => { setF({ ...f, [k]: e.target.value }); if (k === "medication") { setWarnings(null); setAck(false); } };
+  const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
+  const pickDrug = (c: DrugChoice) => { setDrug(c); setWarnings(null); setAck(false); setWhy(""); };
   return <Card><H2>Write a prescription</H2><form onSubmit={submit} className="grid gap-4 md:grid-cols-2">
-    <div className="md:col-span-2"><Input label="Medicine" required list="rx-meds" value={f.medication} onChange={set("medication")} hint="Type a generic or brand name. Choose from the list or enter any medicine." /><datalist id="rx-meds">{meds.map((m) => <option key={m.generic} value={m.generic} />)}</datalist>
+    <div className="md:col-span-2"><DrugPicker label="Medicine" value={drug} onChange={pickDrug} hint="Search by brand or generic name and pick from the list. Discontinued products are hidden." />
       {info && <p className="mt-1 text-xs text-slate-600">{info.generic}: {info.uses}</p>}</div>
     <Input label="Dose" required value={f.dosage} onChange={set("dosage")} placeholder="e.g. 5 mg" /><Select label="How often" value={f.frequency} onChange={set("frequency")}>{FREQ.map((x) => <option key={x}>{x}</option>)}</Select>
     <Input label="Duration (days)" type="number" min={1} max={365} required value={f.duration_days} onChange={set("duration_days")} /><Input label="Reason / diagnosis" value={f.reason} onChange={set("reason")} />

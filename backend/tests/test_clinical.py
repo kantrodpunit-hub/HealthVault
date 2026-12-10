@@ -1,5 +1,5 @@
 import datetime as dt
-from conftest import make_user
+from conftest import make_user, drug_id
 from app import models as m, security, config
 from app.db import SessionLocal
 
@@ -35,7 +35,7 @@ def test_brand_names_are_recognised_by_safety_engine(client):
 # ----- doctor writes prescription -----
 def test_prescribe_requires_consent_and_appears_for_patient(client):
     p, hp = make_user(client, "p@x.co"); d, hd = doctor(client)
-    body = {"medication": "amlodipine", "dosage": "5 mg", "frequency": "once daily", "duration_days": 30, "reason": "hypertension"}
+    body = {"drug_id": drug_id(client, hd, "Amlong"), "dosage": "5 mg", "frequency": "once daily", "duration_days": 30, "reason": "hypertension"}
     assert client.post(f"/doctors/me/patients/{p}/prescriptions", json=body, headers=hd).status_code == 403
     client.post(f"/patients/{p}/consents/{d}", headers=hp)
     r = client.post(f"/doctors/me/patients/{p}/prescriptions", json=body, headers=hd); assert r.status_code == 201
@@ -48,7 +48,7 @@ def test_prescribe_requires_consent_and_appears_for_patient(client):
 def test_prescribe_allergy_requires_acknowledgement_and_reason(client):
     p, hp = make_user(client, "p@x.co"); d, hd = doctor(client); client.post(f"/patients/{p}/consents/{d}", headers=hp)
     client.post(f"/patients/{p}/allergies", json={"substance": "penicillin"}, headers=hp)
-    body = {"medication": "amoxicillin", "dosage": "500 mg", "frequency": "three times daily", "duration_days": 5}
+    body = {"drug_id": drug_id(client, hd, "Mox 500"), "dosage": "500 mg", "frequency": "three times daily", "duration_days": 5}
     r = client.post(f"/doctors/me/patients/{p}/prescriptions", json=body, headers=hd); assert r.status_code == 409
     assert any(w["type"] == "allergy_class" for w in r.json()["detail"]["warnings"])
     assert client.post(f"/doctors/me/patients/{p}/prescriptions", json={**body, "acknowledge_warnings": True}, headers=hd).status_code == 422
@@ -57,7 +57,7 @@ def test_prescribe_allergy_requires_acknowledgement_and_reason(client):
 
 def test_prescribed_medicine_counts_as_active_in_later_safety_checks(client):
     p, hp = make_user(client, "p@x.co"); d, hd = doctor(client); client.post(f"/patients/{p}/consents/{d}", headers=hp)
-    client.post(f"/doctors/me/patients/{p}/prescriptions", json={"medication": "warfarin", "dosage": "3 mg", "frequency": "once daily", "duration_days": 60}, headers=hd)
+    client.post(f"/doctors/me/patients/{p}/prescriptions", json={"drug_id": drug_id(client, hd, "Warf"), "dosage": "3 mg", "frequency": "once daily", "duration_days": 60}, headers=hd)
     w = client.post(f"/patients/{p}/medication-safety", json={"medication": "ibuprofen"}, headers=hp).json()["warnings"]
     assert any(x["type"] == "interaction" for x in w)
 

@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.exc import IntegrityError
 from fastapi.responses import JSONResponse
 from collections import defaultdict, deque
-from sqlalchemy import select
+from sqlalchemy import select, or_, cast, String
 from sqlalchemy.orm import Session
 from . import models as m, security, safety, triage, config
 from .db import Base, engine, get_db
@@ -130,14 +130,24 @@ class AllergyIn(BaseModel):
 class DiagnosisIn(BaseModel):
     name: str = Field(min_length=1, max_length=200); notes: str | None = None
 class PrescriptionIn(BaseModel):
-    medication: str = Field(min_length=1, max_length=200); reason: str | None = None; dosage: str | None = None
+    # Either pick a medicine from the list (drug_id; the server then fills in the canonical name and ingredients and ignores any client-typed name)
+    # or, for a PATIENT's own history only, give a free-text name (never checked by ingredient, shown as unchecked in safety checks).
+    drug_id: str | None = Field(None, max_length=60); medication: str | None = Field(None, max_length=200); reason: str | None = None; dosage: str | None = None
     start_date: dt.date | None = None; end_date: dt.date | None = None; prescribed_by_clinician: bool = False
     reported_effect: str | None = None; side_effects: str | None = None
     @model_validator(mode="after")
     def check_dates(self):
         if self.start_date and self.end_date and self.end_date < self.start_date: raise ValueError("end_date cannot be before start_date")
+        if not self.drug_id and not (self.medication or "").strip(): raise ValueError("Pick a medicine from the list, or type its name")
         return self
 
+def resolve_medicine(db, drug_id: str | None, typed: str | None) -> dict:
+    """-> {"drug_id", "medication", "ingredients"}. A list pick is authoritative: name and ingredients come from the medicine list, not from the client."""
+    from . import drugs as _drugs
+    if drug_id:
+        d = _drugs.get_drug(db, drug_id); return {"drug_id": d.id, "medication": d.name, "ingredients": d.ingredients or []}
+    return {"drug_id": None, "medication": (typed or "").strip(), "ingredients": None}
+def med_spec(p) -> dict: return {"name": p.medication, "ingredients": p.ingredients}   # input shape for safety.check()
 def _out(r): return {c.name: getattr(r, c.name) for c in r.__table__.columns}
 def _active(model, patient_id): return select(model).where(model.patient_id == patient_id, model.superseded_at.is_(None))
 
@@ -148,7 +158,7 @@ for path, Model, Schema in [("allergies", m.Allergy, AllergyIn), ("diagnoses", m
                   user: m.User = Depends(current_user), db: Session = Depends(get_db)):
             authorize_patient(patient_id, user, db); audit(db, user, f"read:{path}", patient_id)
             stmt = select(Model).where(Model.patient_id == patient_id) if include_history else _active(Model, patient_id)
-            if q and hasattr(Model, "medication"): stmt = stmt.where(Model.medication.ilike(f"%{q}%"))
+            if q and hasattr(Model, "medication"): stmt = stmt.where(or_(Model.medication.icontains(q, autoescape=True), cast(Model.ingredients, String).icontains(q, autoescape=True)))   # name OR any listed ingredient
             rows = [_out(r) for r in db.scalars(stmt.limit(min(limit, 200)).offset(offset))]
             if path == "prescriptions":
                 names = {u.id: u.full_name for u in db.scalars(select(m.User).where(m.User.id.in_({r["prescriber_id"] for r in rows if r.get("prescriber_id")})))} if rows else {}
@@ -157,7 +167,9 @@ for path, Model, Schema in [("allergies", m.Allergy, AllergyIn), ("diagnoses", m
         @app.post(f"/patients/{{patient_id}}/{path}", status_code=201, name=f"create_{path}")
         def create_(patient_id: str, body: Schema, user: m.User = Depends(current_user), db: Session = Depends(get_db)):
             authorize_patient(patient_id, user, db, write=True)
-            r = Model(patient_id=patient_id, provenance="patient_reported", verified=False, **body.model_dump())
+            data = body.model_dump()
+            if path == "prescriptions": data.update(resolve_medicine(db, data.get("drug_id"), data.get("medication")))
+            r = Model(patient_id=patient_id, provenance="patient_reported", verified=False, **data)
             db.add(r); db.commit(); audit(db, user, f"create:{path}", patient_id); return _out(r)
         @app.delete(f"/patients/{{patient_id}}/{path}/{{rec_id}}", status_code=204, name=f"delete_{path}")
         def delete_(patient_id: str, rec_id: str, user: m.User = Depends(current_user), db: Session = Depends(get_db)):
@@ -201,15 +213,20 @@ def my_patients(user: m.User = Depends(current_user), db: Session = Depends(get_
 
 # ---------- medication safety ----------
 class SafetyIn(BaseModel):
-    medication: str = Field(min_length=1, max_length=200)
+    medication: str | None = Field(None, max_length=200); drug_id: str | None = Field(None, max_length=60)
+    @model_validator(mode="after")
+    def need_one(self):
+        if not self.drug_id and not (self.medication or "").strip(): raise ValueError("Pick a medicine from the list, or type its name")
+        return self
 @app.post("/patients/{patient_id}/medication-safety")
 def med_safety(patient_id: str, b: SafetyIn, user: m.User = Depends(current_user), db: Session = Depends(get_db)):
     authorize_patient(patient_id, user, db)
     allergies = [a.substance for a in db.scalars(_active(m.Allergy, patient_id))]
-    active = [p.medication for p in db.scalars(_active(m.Prescription, patient_id)) if p.end_date is None or p.end_date >= config.clinic_today()]
-    adverse = [p.medication for p in db.scalars(_active(m.Prescription, patient_id)) if p.side_effects]
+    active = [med_spec(p) for p in db.scalars(_active(m.Prescription, patient_id)) if p.end_date is None or p.end_date >= config.clinic_today()]
+    adverse = [med_spec(p) for p in db.scalars(_active(m.Prescription, patient_id)) if p.side_effects]
     audit(db, user, "medication-safety", patient_id)
-    res = safety.check(b.medication, allergies, active, adverse)
+    cand = resolve_medicine(db, b.drug_id, b.medication)
+    res = safety.check({"name": cand["medication"], "ingredients": cand["ingredients"]}, allergies, active, adverse)
     res["inputs_considered"] = {"allergies_on_file": len(allergies), "active_medications": len(active)}
     if not allergies: res["warnings"].append({"type": "no_allergy_data", "severity": "unknown", "match": "uncertain", "reason": "No allergies recorded. This may mean none OR that none were entered.", "source": "patient record"})
     return res
@@ -243,5 +260,5 @@ def symptoms(patient_id: str, b: SymptomIn, user: m.User = Depends(current_user)
 
 from . import doctors, cases, clinical  # noqa: E402  (routers import current_user from this module)
 app.include_router(doctors.router); app.include_router(cases.router); app.include_router(clinical.router)
-from . import account  # noqa: E402
-app.include_router(account.router)
+from . import account, drugs  # noqa: E402
+app.include_router(account.router); app.include_router(drugs.router)

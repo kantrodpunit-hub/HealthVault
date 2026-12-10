@@ -18,6 +18,10 @@ const consents: any[] = [{ patient_id: "p1", doctor_id: "d1", granted_at: iso(10
 const cases: any[] = [["recurrent headaches and dizziness", "hypertension", "50-59", "none", "lifestyle changes + ACE inhibitor (synthetic)", "improved", 12], ["sore throat and fever", "viral pharyngitis", "20-29", null, "rest and fluids (synthetic)", "recovered", 1],
   ["headaches", "tension headache", "30-39", null, "paracetamol and sleep hygiene (synthetic)", "improved", 3], ["headaches with blurred vision", "hypertension", "40-49", "family history of heart disease", "calcium channel blocker (synthetic)", "improved", 6],
   ["persistent cough", "post-viral cough", "30-39", null, "observation only (synthetic)", "recovered", 2]].map(([symptoms, diagnosis, age_band, history, treatment, outcome, followup_months]) => ({ symptoms, diagnosis, age_band, history, treatment, outcome, followup_months, provenance: "synthetic" }));
+// ---- tiny stand-in for the medicine list (the real one is imported on the backend) ----
+const DRUGS = [["Dolo 650 Tablet", "Paracetamol", "650mg"], ["Crocin 500 Tablet", "Paracetamol", "500mg"], ["Brufen 400 Tablet", "Ibuprofen", "400mg"], ["Augmentin 625 Duo Tablet", "Amoxicillin", "500mg"],
+  ["Mox 500 Capsule", "Amoxicillin", "500mg"], ["Amlong 5 Tablet", "Amlodipine", "5mg"], ["Warf 5 Tablet", "Warfarin", "5mg"]].map(([name, ing, str], i) => ({ id: `mock-${i + 1}`, name, composition: `${ing} (${str})`,
+  ingredients: [{ name: ing, strength: str }], manufacturer: "Sample manufacturer (fixture)", pack: "strip of 10 tablets", form: "allopathy", discontinued: false }));
 let cur: any = null; const fail = (m: string): never => { throw new Error(m); };
 const strip = (u: any) => u;
 
@@ -59,11 +63,15 @@ export async function mock(path: string, o: { method?: string; body?: any } = {}
     if (users.some((y) => y.email === String(b.email).toLowerCase())) fail("Email already registered");
     const x = { id: nid(), email: String(b.email).toLowerCase(), role: b.role, name: b.full_name, password: b.password }; users.push(x); return { id: x.id, role: x.role };
   }
+  if (p[0] === "drugs") {
+    if (p[1] === "meta") return { loaded: true, label: "mock sample", is_sample: true, count: DRUGS.length };
+    if (p[1] === "search") { const s = (q.get("q") || "").trim().toLowerCase(); if (s.length < 2) return { query: s, results: [] }; return { query: s, results: DRUGS.filter((d) => (d.name + " " + d.composition).toLowerCase().includes(s)) }; }
+  }
   if (p[0] === "patients") {
     const pid = p[1], what = p[2];
     if (db[what]) {
       if (m === "GET") { authorize(pid); const hist = q.get("include_history") === "true", s = q.get("q"); return db[what].filter((r) => r.patient_id === pid && (hist || !r.superseded_at) && (!s || like(r.medication, s))).sort((a, c) => c.created_at.localeCompare(a.created_at)); }
-      if (m === "POST") { authorize(pid, true); const r = rec(pid, { ...b, created_at: iso() }); db[what].push(r); return r; }
+      if (m === "POST") { authorize(pid, true); const d = b.drug_id ? DRUGS.find((x) => x.id === b.drug_id) : null; if (b.drug_id && !d) fail("That medicine is not in the medicine list. Pick one from the search results."); const r = rec(pid, { ...b, ...(d ? { medication: d.name, ingredients: d.ingredients } : {}), created_at: iso() }); db[what].push(r); return r; }
       if (m === "DELETE") { authorize(pid, true); const r = db[what].find((x) => x.id === p[3] && x.patient_id === pid); if (!r) fail("Not found"); r.superseded_at = iso(); return; }
     }
     if (what === "consents") {
@@ -74,7 +82,7 @@ export async function mock(path: string, o: { method?: string; body?: any } = {}
     }
     if (what === "medication-safety") {
       authorize(pid); const act = db.prescriptions.filter((r) => r.patient_id === pid && !r.superseded_at), al = db.allergies.filter((r) => r.patient_id === pid && !r.superseded_at).map((r) => r.substance);
-      const res: any = check(b.medication, al, act.filter((r) => !r.end_date).map((r) => r.medication), act.filter((r) => r.side_effects).map((r) => r.medication));
+      const res: any = check(b.drug_id ? DRUGS.find((x) => x.id === b.drug_id)?.ingredients[0].name || "" : b.medication, al, act.filter((r) => !r.end_date).map((r) => r.medication), act.filter((r) => r.side_effects).map((r) => r.medication));
       res.inputs_considered = { allergies_on_file: al.length, active_medications: act.filter((r) => !r.end_date).length };
       if (!al.length) res.warnings.push({ type: "no_allergy_data", severity: "unknown", match: "uncertain", reason: "No allergies recorded. This may mean none OR that none were entered.", source: "patient record" }); return res;
     }

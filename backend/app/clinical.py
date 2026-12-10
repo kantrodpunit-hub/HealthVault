@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from . import models as m, catalog, safety, config
 from .db import get_db
-from .main import current_user, audit, authorize_patient, _active
+from .main import current_user, audit, authorize_patient, _active, med_spec, resolve_medicine
 
 router = APIRouter(tags=["clinical"])
 def need_role(u, role):
@@ -38,12 +38,13 @@ def lab_tests(q: str | None = None, user: m.User = Depends(current_user)):
 
 # ---------- in-app prescribing ----------
 def has_access(db, doctor_id, pid): return db.scalar(select(m.Consent).where(m.Consent.patient_id == pid, m.Consent.doctor_id == doctor_id, m.Consent.revoked_at.is_(None))) is not None
-def run_safety(db, pid, med):
+def run_safety(db, pid, med):   # med: a name, or {"name", "ingredients"} for a medicine picked from the list
     act = list(db.scalars(_active(m.Prescription, pid))); today = config.clinic_today()
     al = [a.substance for a in db.scalars(_active(m.Allergy, pid))]
-    return safety.check(med, al, [p.medication for p in act if p.end_date is None or p.end_date >= today], [p.medication for p in act if p.side_effects]), len(al)
+    return safety.check(med, al, [med_spec(p) for p in act if p.end_date is None or p.end_date >= today], [med_spec(p) for p in act if p.side_effects]), len(al)
 class RxIn(BaseModel):
-    medication: str = Field(min_length=1, max_length=200); dosage: str = Field(min_length=1, max_length=100)
+    drug_id: str = Field(min_length=1, max_length=60)   # doctors must pick from the medicine list; the name is taken from the list, never from the client
+    dosage: str = Field(min_length=1, max_length=100)
     frequency: str = Field(min_length=1, max_length=100); duration_days: int = Field(ge=1, le=365)
     instructions: str | None = Field(None, max_length=1000); reason: str | None = Field(None, max_length=200)
     acknowledge_warnings: bool = False; override_reason: str | None = Field(None, max_length=500)
@@ -52,7 +53,8 @@ BLOCKING = {"critical", "high", "major"}
 def prescribe(pid: str, b: RxIn, user: m.User = Depends(current_user), db: Session = Depends(get_db)):
     need_role(user, "doctor")
     if not has_access(db, user.id, pid): raise HTTPException(403, "This patient has not shared their record with you. Ask them to share it first.")
-    res, n_allergies = run_safety(db, pid, b.medication); w = res["warnings"]
+    med = resolve_medicine(db, b.drug_id, None)
+    res, n_allergies = run_safety(db, pid, {"name": med["medication"], "ingredients": med["ingredients"]}); w = res["warnings"]
     if not n_allergies: w.append({"type": "no_allergy_data", "severity": "unknown", "match": "uncertain", "reason": "No allergies recorded for this patient. Confirm allergy status before prescribing.", "source": "patient record"})
     blocking = [x for x in w if x["severity"] in BLOCKING]
     if blocking and not b.acknowledge_warnings:
@@ -60,8 +62,8 @@ def prescribe(pid: str, b: RxIn, user: m.User = Depends(current_user), db: Sessi
     if blocking and len((b.override_reason or "").strip()) < 5:
         raise HTTPException(422, "Give a reason (at least 5 characters) for prescribing despite the warning.")
     today = config.clinic_today()
-    r = m.Prescription(patient_id=pid, provenance="clinician_confirmed", verified=True, medication=b.medication.strip(), reason=b.reason, dosage=b.dosage, frequency=b.frequency,
-        duration_days=b.duration_days, instructions=b.instructions, prescribed_by_clinician=True, prescriber_id=user.id, start_date=today, end_date=today + dt.timedelta(days=b.duration_days),
+    r = m.Prescription(patient_id=pid, provenance="clinician_confirmed", verified=True, medication=med["medication"], reason=b.reason, dosage=b.dosage, frequency=b.frequency,
+        duration_days=b.duration_days, instructions=b.instructions, drug_id=med["drug_id"], ingredients=med["ingredients"], prescribed_by_clinician=True, prescriber_id=user.id, start_date=today, end_date=today + dt.timedelta(days=b.duration_days),
         override_reason=(b.override_reason if blocking else None))
     db.add(r); db.commit(); audit(db, user, "prescribe", pid)
     return {"id": r.id, "medication": r.medication, "start_date": r.start_date, "end_date": r.end_date, "warnings": w, "reference": res["reference"]}
@@ -69,7 +71,9 @@ def prescribe(pid: str, b: RxIn, user: m.User = Depends(current_user), db: Sessi
 def rx_check(pid: str, b: dict, user: m.User = Depends(current_user), db: Session = Depends(get_db)):
     need_role(user, "doctor")
     if not has_access(db, user.id, pid): raise HTTPException(403, "This patient has not shared their record with you.")
-    res, n = run_safety(db, pid, str(b.get("medication", ""))); audit(db, user, "prescription-check", pid); return res
+    if not b.get("drug_id"): raise HTTPException(422, "Pick a medicine from the list.")
+    med = resolve_medicine(db, str(b["drug_id"]), None)
+    res, n = run_safety(db, pid, {"name": med["medication"], "ingredients": med["ingredients"]}); audit(db, user, "prescription-check", pid); return res
 
 # ---------- appointments ----------
 def _t(s): return dt.datetime.strptime(s, "%H:%M").time()

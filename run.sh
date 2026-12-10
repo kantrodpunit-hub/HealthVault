@@ -3,6 +3,7 @@
 #   bash run.sh            set up if needed, start backend + frontend, Ctrl-C stops both
 #   bash run.sh --reset    same, but rebuild the SYNTHETIC demo database first
 #   bash run.sh --lan      also listen on your network so a phone on the same Wi-Fi can open it
+#   bash run.sh --drugs FILE   import the medicine list from the Kaggle CSV (or the .zip you downloaded), then start. Re-run with --drugs only to replace it.
 #   bash run.sh test       run the full automated check (backend tests, type-check, e2e)
 # Uses APP_ENV=development with demo accounts that have a KNOWN password. Never expose this to the internet.
 set -uo pipefail
@@ -10,8 +11,8 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"; cd "$ROOT"
 RED=$'\e[31m'; GRN=$'\e[32m'; YEL=$'\e[33m'; OFF=$'\e[0m'
 die() { echo "${RED}$*${OFF}"; exit 1; }
 [ "${1:-}" = "test" ] && exec bash scripts/kali_test.sh
-RESET=0; LAN=0
-for a in "$@"; do case "$a" in --reset) RESET=1;; --lan) LAN=1;; -h|--help) sed -n 2,8p "$0"; exit 0;; *) die "Unknown option '$a' (try --help)";; esac; done
+RESET=0; LAN=0; DRUGS=""
+while [ $# -gt 0 ]; do case "$1" in --reset) RESET=1;; --lan) LAN=1;; --drugs) shift; DRUGS="${1:-}"; [ -n "$DRUGS" ] || die "--drugs needs a file path"; [ -f "$DRUGS" ] || die "File not found: $DRUGS"; DRUGS="$(cd "$(dirname "$DRUGS")" && pwd)/$(basename "$DRUGS")";; -h|--help) sed -n 2,9p "$0"; exit 0;; *) die "Unknown option '$1' (try --help)";; esac; shift; done
 
 # ---- prerequisites (clear messages instead of stack traces)
 need() { command -v "$1" >/dev/null 2>&1 || die "Missing '$1'. Install with: $2"; }
@@ -50,6 +51,12 @@ export APP_ENV=development DATABASE_URL="sqlite:///./healthvault.db" CORS_ORIGIN
 cd "$ROOT/backend"
 if [ "$RESET" = 1 ] || [ ! -f healthvault.db ]; then
   echo "${YEL}Seeding synthetic demo data...${OFF}"; python seed.py --reset >"$ROOT/.run/seed.log" 2>&1 || { tail -15 "$ROOT/.run/seed.log"; die "Seeding failed"; }
+fi
+
+# ---- medicine list: the real dataset if given; otherwise seeding already loaded the small bundled sample
+if [ -n "$DRUGS" ]; then
+  echo "${YEL}Importing medicine list (about a minute for 250k rows)...${OFF}"
+  python import_drugs.py "$DRUGS" || die "Medicine import failed (see message above)"
 fi
 
 # ---- start both servers in their own process groups so Ctrl-C stops everything

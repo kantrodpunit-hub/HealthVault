@@ -8,6 +8,19 @@ Rule-based decision-support prototype. **It uses no AI, LLM or machine learning.
     bash run.sh test       # full automated check
 Opens http://localhost:5173. Logs are in `.run/`. Development only (`APP_ENV=development`).
 
+## Medicine list (Kaggle dataset): search-and-pick instead of typing
+Medicines are chosen from a searchable dropdown (brand or generic name; shows ingredients, pack and manufacturer). A small 40-row SAMPLE is loaded automatically so the demo works. To use the real list:
+
+1. Download "A-Z Medicine Dataset of India" (author *shudhanshusingh*) from Kaggle: either in the browser (Download button gives a `.zip`), or with the CLI: `pip install kaggle`, put your API token in `~/.kaggle/kaggle.json`, then `kaggle datasets download -d shudhanshusingh/az-medicine-dataset-of-india` (check the exact name on the dataset page).
+2. Import it (about 10-60 s for ~250k rows; the `.zip` can be used as is):
+
+       bash run.sh --drugs ~/Downloads/az-medicine-dataset-of-india.zip     # imports, then starts the app
+       # or, without starting the app:  cd backend && . .venv/bin/activate && python import_drugs.py path/to/file.zip
+
+3. `bash run.sh --reset` rebuilds the demo accounts but **keeps** the imported list. Re-importing replaces it (a failed import never wipes the current list).
+
+How it behaves: doctors can only prescribe a medicine picked from the list (discontinued products hidden). Patients pick too; if something is not on the list they can explicitly choose "use as plain text", which is stored but never checked by ingredient and is labelled as such. The server takes the name and ingredients from the list, not from what the browser sends. **Prices are not imported.** The list gives names and ingredients only: the safety rules still cover only the ingredients in `safety.py`, and every other ingredient shows as "not checked". Licence and terms of the dataset are not yet checked: see `docs/DATA_SOURCES.md`.
+
 ## Test it on Kali (one command)
 Prerequisites (once): `sudo apt update && sudo apt install -y python3 python3-venv python3-pip nodejs npm curl git`. Node must be 18 or newer (`node -v`); if the Kali package is older, install Node with nvm.
 
@@ -36,7 +49,7 @@ Demo logins (password `demo-password-123`): `demo.patient@example.test`, `demo.a
 Tests: `cd backend && python -m pytest -q` (no paid services; the suite now also includes tests/test_safety_engine.py and tests/test_account.py).
 
 ## Upgrading an existing database
-This version adds tables and columns. If you ran an older version, delete `backend/healthvault.db` and run `python seed.py --reset` (the demo data is rebuilt; any accounts you created are lost).
+This version adds tables and columns (the medicine list, `drug_id` and `ingredients` on prescriptions). If you ran an older version, delete `backend/healthvault.db` and run `python seed.py --reset` (the demo data is rebuilt; any accounts you created are lost).
 Demo logins (password `demo-password-123`): `demo.patient@example.test`, `alder@example.test` (doctor), `demo.admin@example.test`, `lab1@example.test` (lab staff). Lab accounts are created by admins/seed only.
 
 ## Pathology labs, booking, prescribing

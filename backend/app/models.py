@@ -44,6 +44,10 @@ class Prescription(_Rec, Base):
     duration_days: Mapped[int | None] = mapped_column(nullable=True)
     instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
     override_reason: Mapped[str | None] = mapped_column(Text, nullable=True)  # why the prescriber proceeded despite a safety warning
+    # Picked from the medicine list: drug_id points at drugs.id; `ingredients` is a SNAPSHOT [{name, strength}] taken at the time, so the record
+    # stays checkable even if the drug list is re-imported. Both are NULL for a patient's free-text entry (those are never safety-checked by ingredient).
+    drug_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
+    ingredients: Mapped[list | None] = mapped_column(JSON, nullable=True)
 class Consent(Base):
     __tablename__ = "consents"
     id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
@@ -163,3 +167,29 @@ class LabShare(Base):
     doctor_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
     granted_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
     revoked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+class Drug(Base):
+    """One row per medicine product from the imported medicine list (see docs/DATA_SOURCES.md). NOT clinically reviewed. No prices are stored."""
+    __tablename__ = "drugs"
+    id: Mapped[str] = mapped_column(String, primary_key=True)             # source id, prefixed with the source key (e.g. "az-123")
+    name: Mapped[str] = mapped_column(String)                             # brand / product name as listed, e.g. "Augmentin 625 Duo Tablet"
+    name_norm: Mapped[str] = mapped_column(String, index=True)            # lowercase, single-spaced; prefix searches use this index
+    search_text: Mapped[str] = mapped_column(Text)                        # name_norm + ingredient names, for "all words match" searches
+    manufacturer: Mapped[str | None] = mapped_column(String, nullable=True)
+    form: Mapped[str | None] = mapped_column(String, nullable=True)       # dataset "type" column (e.g. allopathy)
+    pack: Mapped[str | None] = mapped_column(String, nullable=True)       # e.g. "strip of 10 tablets"
+    ingredients: Mapped[list] = mapped_column(JSON, default=list)         # [{"name": "Amoxycillin", "strength": "500mg"}, ...] as listed by the source
+    discontinued: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+class DrugSource(Base):
+    """Provenance of the imported medicine list (one row per import)."""
+    __tablename__ = "drug_sources"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
+    key: Mapped[str] = mapped_column(String)                              # "az" or "sample"
+    label: Mapped[str] = mapped_column(String)
+    file_name: Mapped[str] = mapped_column(String)
+    sha256: Mapped[str] = mapped_column(String)
+    rows_read: Mapped[int] = mapped_column()
+    rows_imported: Mapped[int] = mapped_column()
+    rows_skipped: Mapped[int] = mapped_column()
+    is_sample: Mapped[bool] = mapped_column(Boolean, default=False)
+    imported_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)

@@ -1,5 +1,29 @@
 # CHANGELOG
 
+## Step 3: medicine list (Kaggle dataset) with search-and-pick
+
+### Added
+- `drugs` + `drug_sources` tables; `backend/app/drugs.py` (import, search, `/drugs/search`, `/drugs/meta`, `/drugs/{id}`); `backend/import_drugs.py` (accepts the Kaggle `.csv` or `.zip`); `bash run.sh --drugs FILE`.
+- Search: names starting with the query first, then products whose name or ingredients contain every word; case-insensitive; hyphen/space tolerant; discontinued hidden unless asked; limit capped at 25; `%`/`_` are never wildcards.
+- `DrugPicker` (accessible combobox: debounced, keyboard, stale-response guard) used in medication history, the patient safety check and doctors' prescribing. Doctors cannot free-type. Patients may opt in to plain text for a medicine not on the list (labelled "not checked").
+- Records store `drug_id` plus an **ingredient snapshot**, so old records stay checkable after a re-import. The server overrides any client-sent name.
+- Safety engine accepts `{name, ingredients}`: resolves ingredients one by one (spelling aliases such as Amoxycillin, salt words, "A / B" names). Unrecognised ingredients are reported as "not checked" (partial match), never skipped. Ingredient-level history search (checking Dolo finds an earlier Crocin entry).
+- `seed.py --reset` keeps the imported list; loads a 40-row bundled sample (`backend/data/sample_drugs.csv`, placeholder manufacturer) only when no list exists.
+- Prices in the source file are **not imported** (the app shows no prices).
+
+### Verified in the build sandbox
+- Backend `pytest`: **121 passed** (98 before; 23 new in `tests/test_drugs.py`; 3 prescribing tests updated to pick from the list).
+- Frontend `tsc` clean, `vite build` OK, preview (mock) build OK; end-to-end UI tests **5 passed** against the real API (updated to pick from the dropdown; new checks that doctors cannot free-type and an unknown name offers no plain-text escape for them).
+- Scale check with a **synthetic** 250,000-row file in the dataset's column layout (the real Kaggle file could not be downloaded here): import 11 s; search 60-160 ms per query on SQLite in the sandbox. `bash run.sh --reset --drugs <file>` ran end to end.
+
+### NOT verified
+- The real Kaggle file itself (column names are taken from its published description; the importer fails with a clear message if they differ). Real-browser click-testing of the dropdown. PostgreSQL (search uses `LIKE` there instead of the SQLite index range scan). Dataset licence and terms.
+
+### Known limits
+- Safety coverage did not grow: only about 50 ingredients have rules. Needs a reviewed interaction source.
+- Allergy entry is still free text (the safety check matches it by name/class); an ingredient picker for allergies is the natural next step.
+- Existing databases must be rebuilt (`python seed.py --reset`): no migrations yet.
+
 ## Step 2: verification pass (first time the Step 1 work was actually run)
 
 ### Verified (run for real this pass)

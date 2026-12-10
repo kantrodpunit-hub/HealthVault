@@ -11,6 +11,10 @@ const post = async (path: string, body: any, token?: string, method = "POST") =>
   return { status: r.status, json: await r.json().catch(() => null) };
 };
 const mount = (path = "/register") => render(<MemoryRouter initialEntries={[path]}><AuthProvider><App /></AuthProvider></MemoryRouter>);
+// Medicines are picked from the searchable list (never free-typed): type, wait for the matching option, click it.
+const pickDrug = async (u: ReturnType<typeof userEvent.setup>, label: string | RegExp, query: string, option: RegExp) => {
+  await u.type(await screen.findByLabelText(label), query); await u.click(await screen.findByRole("option", { name: option }));
+};
 const nav = async (u: ReturnType<typeof userEvent.setup>, name: string) => { await u.click((await screen.findAllByRole("link", { name }))[0]); };
 
 describe("patient journey through the real backend", () => {
@@ -35,17 +39,21 @@ describe("patient journey through the real backend", () => {
 
     // medication history with a date + checkbox
     await nav(u, "Medication history"); await u.click(await screen.findByRole("button", { name: "Add entry" }));
-    await u.type(screen.getByLabelText("Medicine or treatment"), "paracetamol"); await u.type(screen.getByLabelText("Reason for use"), "headache");
+    await pickDrug(u, "Medicine or treatment", "croc", /Crocin 500 Tablet/); expect(screen.getByTestId("drug-selected").textContent).toContain("Paracetamol (500mg)");
+    await u.type(screen.getByLabelText("Reason for use"), "headache");
     await u.type(screen.getByLabelText("Start date"), "2026-01-05"); await u.selectOptions(screen.getByLabelText("How well did it work?"), "helped a lot"); await u.click(screen.getByLabelText("A clinician prescribed this"));
     await u.click(screen.getByRole("button", { name: "Save entry" }));
     expect(await screen.findByText(/For headache/)).toBeTruthy(); expect(screen.getByText(/Prescribed by a clinician/)).toBeTruthy();
 
     // safety: allergy-class warning + history of a different medicine
-    await nav(u, "Medication safety"); await u.type(await screen.findByLabelText("Medicine name"), "amoxicillin"); await u.click(screen.getByRole("button", { name: "Check medicine" }));
+    await nav(u, "Medication safety"); await pickDrug(u, "Medicine name", "mox 500", /Mox 500 Capsule/); await u.click(screen.getByRole("button", { name: "Check medicine" }));
     expect(await screen.findByText(/Allergy in the same drug class/)).toBeTruthy(); expect(screen.getByText(/Recorded allergy to penicillin \(same drug class: penicillin\)/)).toBeTruthy();
-    await u.clear(screen.getByLabelText("Medicine name")); await u.type(screen.getByLabelText("Medicine name"), "zzzmycin"); await u.click(screen.getByRole("button", { name: "Check medicine" }));
+    // a name that is not on the list can only be used as explicit plain text, and the check says it could not look at it
+    await u.click(screen.getByRole("button", { name: /Change medicine name/ })); await u.type(await screen.findByLabelText("Medicine name"), "zzzmycin");
+    await u.click(await screen.findByRole("button", { name: /Use “zzzmycin” as plain text/ })); await u.click(screen.getByRole("button", { name: "Check medicine" }));
     expect(await screen.findByText(/not a sign of safety/)).toBeTruthy();
-    await u.clear(screen.getByLabelText("Medicine name")); await u.type(screen.getByLabelText("Medicine name"), "paracetamol"); await u.click(screen.getByRole("button", { name: "Check medicine" }));
+    // a different brand with the same ingredient finds the earlier Crocin entry in the history
+    await u.click(screen.getByRole("button", { name: /Change medicine name/ })); await pickDrug(u, "Medicine name", "dolo", /Dolo 650 Tablet/); await u.click(screen.getByRole("button", { name: "Check medicine" }));
     expect(await screen.findByText(/outcome: helped a lot/)).toBeTruthy();
 
     // symptoms: emergency short-circuit, then a routine one
@@ -133,13 +141,16 @@ describe("patient journey through the real backend", () => {
 
     mount("/login"); await u.type(screen.getByLabelText("Email"), "alder@example.test"); await u.type(screen.getByLabelText(/^Password/), "demo-password-123"); await u.click(screen.getByRole("button", { name: "Log in" }));
     await u.click(await screen.findAllByRole("link", { name: "Open record" }).then((l) => l.find((x) => x.closest("section")?.textContent?.includes(`Rex${stamp} Patient`))!));
-    await u.type(await screen.findByLabelText(/^Medicine/), "amoxicillin"); await u.type(screen.getByLabelText("Dose"), "500 mg"); await u.clear(screen.getByLabelText("Duration (days)")); await u.type(screen.getByLabelText("Duration (days)"), "5");
+    // doctors cannot free-type: submitting without a pick is refused, and an unknown name offers no plain-text escape
+    await u.type(await screen.findByLabelText("Dose"), "500 mg"); await u.click(screen.getByRole("button", { name: "Prescribe" })); expect(await screen.findByText("Pick a medicine from the list.")).toBeTruthy();
+    await u.type(screen.getByLabelText("Medicine"), "zzzmycin"); expect(await screen.findByText(/No medicine on the list matches/)).toBeTruthy(); expect(screen.queryByText(/as plain text/)).toBeNull(); await u.clear(screen.getByLabelText("Medicine"));
+    await pickDrug(u, "Medicine", "mox 500", /Mox 500 Capsule/); await u.clear(screen.getByLabelText("Duration (days)")); await u.type(screen.getByLabelText("Duration (days)"), "5");
     await u.click(screen.getByRole("button", { name: "Prescribe" }));
     expect(await screen.findByText("Safety warnings: review before prescribing")).toBeTruthy(); expect(screen.getByText(/same drug class: penicillin/)).toBeTruthy();
     const go = screen.getByRole("button", { name: "Prescribe anyway" }); expect((go as HTMLButtonElement).disabled).toBe(true);
     await u.click(screen.getByLabelText(/I have reviewed these warnings/)); await u.type(await screen.findByLabelText(/^Reason for prescribing despite/), "Tolerated previously; label doubtful");
     await u.click(screen.getByRole("button", { name: "Prescribe anyway" })); expect(await screen.findByText("Prescription saved")).toBeTruthy();
     const list = await fetch(`${API}/patients/${pid}/prescriptions`, { headers: { Authorization: `Bearer ${ptok}` } }).then((r) => r.json());
-    expect(list[0]).toMatchObject({ medication: "amoxicillin", provenance: "clinician_confirmed", verified: true }); expect(list[0].override_reason).toContain("Tolerated");
+    expect(list[0]).toMatchObject({ medication: "Mox 500 Capsule", provenance: "clinician_confirmed", verified: true }); expect(list[0].drug_id).toMatch(/^sample-/); expect(list[0].ingredients[0].name).toBe("Amoxycillin"); expect(list[0].override_reason).toContain("Tolerated");
   });
 });

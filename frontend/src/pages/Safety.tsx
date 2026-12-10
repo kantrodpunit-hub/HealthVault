@@ -1,21 +1,24 @@
 import { useState, FormEvent } from "react"; import { useAuth } from "../auth"; import { api } from "../api";
-import { PageHeader, Card, H2, Button, Input, Banner, ErrorMsg, Empty, fmt } from "../ui";
+import { PageHeader, Card, H2, Button, Banner, ErrorMsg, Empty, fmt } from "../ui"; import { DrugPicker, NO_DRUG, DrugChoice, hasChoice, choiceBody } from "../DrugPicker";
 const sev: Record<string, string> = { critical: "border-red-400 bg-red-50 text-red-900", high: "border-orange-300 bg-orange-50 text-orange-900", major: "border-orange-300 bg-orange-50 text-orange-900",
   moderate: "border-amber-300 bg-amber-50 text-amber-900", unknown: "border-slate-300 bg-slate-50 text-slate-800" };
 const label: Record<string, string> = { allergy: "Recorded allergy", allergy_class: "Allergy in the same drug class", interaction: "Possible interaction", duplicate_ingredient: "Same active ingredient", prior_adverse_reaction: "Earlier reaction",
   unrecognized_medication: "Medicine not recognised: not checked", unchecked_allergy: "Allergy couldn’t be checked", unchecked_active_medication: "A current medicine couldn’t be checked", no_allergy_data: "No allergy data on file" };
 export default function Safety() {
-  const { user } = useAuth(); const [med, setMed] = useState(""); const [res, setRes] = useState<any>(null); const [prev, setPrev] = useState<any[]>([]); const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false);
+  const { user } = useAuth(); const [med, setMed] = useState<DrugChoice>(NO_DRUG); const [res, setRes] = useState<any>(null); const [prev, setPrev] = useState<any[]>([]); const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   async function run(e: FormEvent) {
-    e.preventDefault(); setErr(null); setBusy(true); setRes(null);
+    e.preventDefault(); setErr(null); setRes(null);
+    if (!hasChoice(med)) { setErr("Pick a medicine from the list (or choose “use as plain text” if it isn’t there)."); return; }
+    setBusy(true);
     try {
-      const [r, p] = await Promise.all([api(`/patients/${user!.id}/medication-safety`, { method: "POST", body: { medication: med } }), api<any[]>(`/patients/${user!.id}/prescriptions?q=${encodeURIComponent(med)}&include_history=true`)]);
+      const term = med.drug ? med.drug.ingredients[0]?.name || med.drug.name : med.custom;   // history: anything with the same first ingredient, not only the same brand
+      const [r, p] = await Promise.all([api(`/patients/${user!.id}/medication-safety`, { method: "POST", body: choiceBody(med) }), api<any[]>(`/patients/${user!.id}/prescriptions?q=${encodeURIComponent(term)}&include_history=true`)]);
       setRes(r); setPrev(p);
     } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
   }
   return <>
     <PageHeader title="Medication safety check" sub="Check a medicine against your allergies, earlier reactions and current medicines. This tool never prescribes, starts or stops anything." />
-    <Card className="mb-5"><form onSubmit={run} className="flex flex-wrap items-end gap-3"><div className="min-w-64 flex-1"><Input label="Medicine name" required value={med} onChange={(e) => setMed(e.target.value)} placeholder="e.g. ibuprofen" /></div><Button type="submit" disabled={busy}>{busy ? "Checking…" : "Check medicine"}</Button></form></Card>
+    <Card className="mb-5"><form onSubmit={run} className="flex flex-wrap items-end gap-3"><div className="min-w-64 flex-1"><DrugPicker label="Medicine name" allowCustom includeDiscontinued value={med} onChange={setMed} /></div><Button type="submit" disabled={busy}>{busy ? "Checking…" : "Check medicine"}</Button></form></Card>
     <ErrorMsg msg={err} />
     {res && <div className="space-y-5">
       <Card><H2>Results for {res.candidate.input}</H2>
