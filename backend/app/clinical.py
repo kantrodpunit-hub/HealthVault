@@ -178,6 +178,7 @@ def lab_status(bid: str, b: LabStatusIn, user: m.User = Depends(current_user), d
     if not (user.id == bk.patient_id or is_lab): raise HTTPException(404, "Not found")
     if b.status == "sample_collected" and not is_lab: raise HTTPException(403, "Only the lab can record sample collection")
     if bk.status in ("completed", "cancelled"): raise HTTPException(409, f"Booking is already {bk.status}")
+    if b.status == "sample_collected" and not db.get(m.LabCollection, bk.id): db.add(m.LabCollection(booking_id=bk.id))
     bk.status = b.status; db.commit(); return {"id": bk.id, "status": bk.status}
 
 class LabItem(BaseModel):

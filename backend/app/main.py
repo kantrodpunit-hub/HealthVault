@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from collections import defaultdict, deque
 from sqlalchemy import select, or_, cast, String
 from sqlalchemy.orm import Session
-from . import models as m, security, safety, triage, config
+from . import models as m, security, safety, triage, config, guidance
 from .db import Base, engine, get_db
 
 app = FastAPI(title="HealthVault API", description="Rule-based decision-support prototype. No AI/LLM is used. Not clinically validated.")
@@ -246,19 +246,19 @@ def symptoms(patient_id: str, b: SymptomIn, user: m.User = Depends(current_user)
     missing = [x for x in ("duration", "severity") if getattr(b, x) is None]
     # No diagnosis, no probabilities. Everything below is generic and traceable to a named rule.
     # CONTENT STATUS: the wording of these rules has NOT been clinically reviewed (see docs/CLINICAL_SAFETY.md once written).
-    high = (b.severity or 0) >= 7
-    return {"emergency": False, "summary": f"Reported: {b.main_symptom}" + (f" for {b.duration}" if b.duration else ""),
+    history = [d.name for d in db.scalars(select(m.Diagnosis).where(m.Diagnosis.patient_id == patient_id, m.Diagnosis.superseded_at.is_(None)))]
+    g = guidance.assess(db, b.main_symptom, b.associated, b.duration, b.severity, history)
+    return {**g, "emergency": False, "summary": f"Reported: {b.main_symptom}" + (f" for {b.duration}" if b.duration else ""),
             "missing_information": missing,
-            "warning_signs": ["Seek urgent care if symptoms rapidly worsen, or if you develop chest pain, trouble breathing, confusion, or severe bleeding."],
-            "care_pathway": "Severity is high; seek prompt medical review." if high else "Consider a routine appointment with a primary-care clinician.",
-            "suggested_specialty": None,
-            "rules_applied": [{"id": "SG-GENERIC-SEVERITY-7", "description": "Self-reported severity of 7 or more -> prompt review; otherwise routine appointment.", "triggered": True},
-                              {"id": "SG-EMERGENCY-REDFLAGS", "description": "Emergency red-flag keyword rules (triage.RULES); none matched.", "triggered": False}],
+            "warning_signs": ["Seek urgent care for chest pain, trouble breathing, confusion, severe bleeding or rapid worsening."] + [f"{a['area']}: {a['urgent_if']}." for a in g["areas"]],
+            "rules_applied": [{"id": "SG-WEIGHTED-ROUTING", "description": "Weighted symptom terms choose up to three body areas; severity, duration and history set urgency.", "triggered": True},
+                              {"id": "SG-EMERGENCY-REDFLAGS", "description": "Emergency keyword rules; none matched.", "triggered": False}],
             "content_status": {"reviewed": False, "reviewer": None, "last_reviewed": None, "source": None,
-                               "note": "This guidance text was written by the developers and has not been clinically reviewed. No questionnaire or condition-specific pathway exists yet."},
+                               "note": "This guidance text was written by the developers and has not been clinically reviewed. Suggestions are keyword-based routing."},
             "disclaimer": NOT_DX}
 
-from . import doctors, cases, clinical  # noqa: E402  (routers import current_user from this module)
-app.include_router(doctors.router); app.include_router(cases.router); app.include_router(clinical.router)
+from . import doctors, clinical  # noqa: E402  (routers import current_user from this module)
+app.include_router(doctors.router); app.include_router(clinical.router)
 from . import account, drugs  # noqa: E402
-app.include_router(account.router); app.include_router(drugs.router)
+from . import dashboards  # noqa: E402
+app.include_router(dashboards.router); app.include_router(account.router); app.include_router(drugs.router)

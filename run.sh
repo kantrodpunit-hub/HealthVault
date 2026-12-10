@@ -63,9 +63,9 @@ fi
 PIDS=()
 cleanup() { trap - EXIT INT TERM; echo; echo "Stopping..."; for p in "${PIDS[@]}"; do kill -- -"$p" 2>/dev/null; done; sleep 1; for p in "${PIDS[@]}"; do kill -9 -- -"$p" 2>/dev/null; done; exit 0; }
 trap cleanup EXIT INT TERM
-setsid python -m uvicorn app.main:app --host "$HOST" --port 8000 >"$ROOT/.run/backend.log" 2>&1 & PIDS+=($!)
+setsid python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 >"$ROOT/.run/backend.log" 2>&1 & PIDS+=($!)
 cd "$ROOT/frontend"
-VITE_API_URL="http://$IPADDR:8000" setsid npm run dev -- --host "$HOST" --port 5173 --strictPort >"$ROOT/.run/frontend.log" 2>&1 & PIDS+=($!)
+VITE_API_URL="/api" setsid npm run dev -- --host "$HOST" --port 5173 --strictPort >"$ROOT/.run/frontend.log" 2>&1 & PIDS+=($!)
 
 waitfor() { for i in $(seq 1 40); do curl -fs "$1" >/dev/null 2>&1 && return 0; sleep 1; done; return 1; }
 waitfor http://127.0.0.1:8000/ready || { tail -20 "$ROOT/.run/backend.log"; die "Backend did not start (log: .run/backend.log)"; }
@@ -73,7 +73,7 @@ waitfor http://127.0.0.1:5173/ || { tail -20 "$ROOT/.run/frontend.log"; die "Fro
 
 echo; echo "${GRN}HealthVault is running.${OFF}"
 echo "  App:       http://$IPADDR:5173"
-echo "  API docs:  http://$IPADDR:8000/docs"
+echo "  API docs:  http://localhost:8000/docs"
 [ "$LAN" = 1 ] && echo "  ${YEL}LAN mode: reachable by anyone on your network. Demo accounts have a known password. Home network only.${OFF}"
 echo "  Logins (password demo-password-123): demo.patient@example.test | alder@example.test (doctor) | lab1@example.test (lab) | demo.admin@example.test"
 echo "  Logs: .run/backend.log  .run/frontend.log      Press Ctrl-C to stop."

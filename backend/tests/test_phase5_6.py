@@ -56,13 +56,3 @@ def test_ranking_does_not_use_raw_counts(client):
     r = client.get("/doctors-ranking?specialty=cardiology", headers=hp).json()["results"][0]
     assert r["score_components"]["outcome_lower_bound"] == 0
 
-def test_cases_anonymized_and_cautious(client):
-    with SessionLocal() as db:
-        db.add(m.CaseSummary(symptoms="headaches", diagnosis="tension headache", age_band="30-39", treatment="rest", outcome="improved", followup_months=3)); db.commit()
-    _, hp = make_user(client, "p@x.co")
-    r = client.get("/similar-cases?symptom=headache&age_band=40-49", headers=hp).json()
-    c = r["results"][0]
-    assert not ({"id", "name", "email", "created_at", "date"} & set(c)) and c["case_ref"] == "case-1"
-    assert c["provenance"] == "synthetic" and c["limitations"] and "age band (30-39)" in c["differences"]
-    assert "do not show" in r["disclaimer"] or "does not" in r["disclaimer"] or "do not" in r["disclaimer"]
-    assert client.get("/similar-cases").status_code == 401

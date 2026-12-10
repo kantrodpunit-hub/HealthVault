@@ -4,13 +4,13 @@ import { Home, ShieldAlert, Pill, Stethoscope, Activity, Users, Search, Settings
 import { useAuth } from "./auth"; import { Banner } from "./ui";
 import Landing from "./pages/Landing"; import AuthPage from "./pages/AuthPage"; import Dashboard from "./pages/Dashboard";
 import { Allergies, Diagnoses, Medications } from "./pages/Records"; import Safety from "./pages/Safety"; import Symptoms from "./pages/Symptoms";
-import Cases from "./pages/Cases"; import { DoctorDirectory, DoctorProfile } from "./pages/Doctors"; import SettingsPage from "./pages/SettingsPage";
+import Emergency from "./pages/Emergency"; import { DoctorDirectory, DoctorProfile } from "./pages/Doctors"; import SettingsPage from "./pages/SettingsPage";
 import { DoctorHome, PatientView } from "./pages/DoctorHome"; import Admin from "./pages/Admin";
 import Guide from "./pages/Guide"; import Appointments from "./pages/Appointments"; import Labs from "./pages/Labs"; import LabReports from "./pages/LabReports"; import LabStaff from "./pages/LabStaff";
 
 const nav = {
   patient: [["/app", "Dashboard", Home], ["/app/allergies", "Allergies", ShieldAlert], ["/app/diagnoses", "Medical history", ClipboardList], ["/app/medications", "Medication history", Pill],
-    ["/app/symptoms", "Symptom guidance", Activity], ["/app/safety", "Medication safety", ShieldCheck], ["/app/cases", "Similar cases", FlaskConical], ["/app/doctors", "Find a doctor", Search], ["/app/appointments", "Appointments", CalendarDays], ["/app/labs", "Book lab tests", TestTube2], ["/app/lab-reports", "Lab reports", FileText], ["/app/guide", "Health guide", BookOpen], ["/app/settings", "Privacy & sharing", Settings]],
+    ["/app/symptoms", "Symptom guidance", Activity], ["/app/safety", "Medication safety", ShieldCheck], ["/app/emergency", "Emergency card", HeartPulse], ["/app/doctors", "Find a doctor", Search], ["/app/appointments", "Appointments", CalendarDays], ["/app/labs", "Book lab tests", TestTube2], ["/app/lab-reports", "Lab reports", FileText], ["/app/guide", "Health guide", BookOpen], ["/app/settings", "Privacy & sharing", Settings]],
   doctor: [["/app", "My patients", Users], ["/app/appointments", "Appointments", CalendarDays], ["/app/guide", "Health guide", BookOpen], ["/app/profile", "My profile", UserCog], ["/app/doctors", "Doctor directory", Search]],
   admin: [["/app", "Credential review", UserCog]],
   lab: [["/app", "Lab bookings", TestTube2]],
@@ -55,7 +55,7 @@ export default function App() {
     <Route path="/app" element={<Shell />}>
       <Route index element={<Home_ />} />
       <Route path="allergies" element={<Allergies />} /><Route path="diagnoses" element={<Diagnoses />} /><Route path="medications" element={<Medications />} />
-      <Route path="symptoms" element={<Symptoms />} /><Route path="safety" element={<Safety />} /><Route path="cases" element={<Cases />} />
+      <Route path="symptoms" element={<Symptoms />} /><Route path="safety" element={<Safety />} /><Route path="emergency" element={<Emergency />} />
       <Route path="doctors" element={<DoctorDirectory />} /><Route path="doctors/:id" element={<DoctorProfile />} /><Route path="settings" element={<SettingsPage />} /><Route path="guide" element={<Guide />} /><Route path="appointments" element={<Appointments />} /><Route path="labs" element={<Labs />} /><Route path="lab-reports" element={<LabReports />} />
       <Route path="profile" element={<DoctorHome profileOnly />} /><Route path="patients/:id" element={<PatientView />} />
     </Route>

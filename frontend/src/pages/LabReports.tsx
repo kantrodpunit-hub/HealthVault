@@ -1,10 +1,18 @@
 import { useState, FormEvent, ReactNode } from "react"; import { api } from "../api"; import { useAuth } from "../auth";
 import { PageHeader, Card, H2, Button, Input, Select, ConfirmButton, Empty, Spinner, ErrorMsg, Banner, Provenance, useAsync, fmt } from "../ui";
 const flagUi: Record<string, [string, string]> = { low: ["Below range", "bg-amber-100 text-amber-900"], high: ["Above range", "bg-amber-100 text-amber-900"], normal: ["In range", "bg-teal-50 text-teal-700"], unknown: ["No range given", "bg-slate-100 text-slate-700"] };
+const gap = (i: any) => i.value == null ? "" : i.flag === "high" && i.ref_high != null ? `▲ ${+(i.value - i.ref_high).toFixed(2)} more than upper limit ${i.ref_high}` : i.flag === "low" && i.ref_low != null ? `▼ ${+(i.ref_low - i.value).toFixed(2)} less than lower limit ${i.ref_low}` : "";
+function Summary({ items }: { items: any[] }) {
+  const out = items.filter((i) => i.flag === "high" || i.flag === "low"), unknown = items.filter((i) => i.flag === "unknown").length;
+  return <div className="my-3 rounded-lg border border-line p-3 text-sm"><p className="font-semibold">{out.length ? `${out.length} of ${items.length} results outside the range` : "No results flagged outside the range"}{unknown ? ` (${unknown} could not be compared)` : ""}</p>
+    {out.map((i, k) => <p key={k} className="text-amber-900"><b>{i.test}</b> is {i.flag === "high" ? "HIGH" : "LOW"}: {i.value ?? i.text_value} {i.unit || ""} {gap(i)}</p>)}
+    {out.length > 0 && <p className="mt-1 text-slate-600">Discuss these with your doctor. A result outside the range is not a diagnosis.</p>}</div>;
+}
 export function ReportCard({ r, children }: { r: any; children?: ReactNode }) {
   return <Card><div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="text-lg font-semibold">{r.title}</h3><p className="text-sm text-slate-700">{r.lab_name || "Lab not named"} · {fmt(r.reported_on)}</p></div>
     <div className="flex flex-col items-end gap-1"><Provenance p={r.provenance === "lab_issued" ? "imported" : "patient_reported"} verified={r.verified} />{r.provenance === "lab_issued" && <span className="text-xs text-slate-600">Issued by the lab</span>}
       {r.abnormal_count > 0 && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">{r.abnormal_count} outside range</span>}</div></div>
+    <Summary items={r.items} />
     <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[480px] text-left text-sm"><thead><tr className="border-b border-line text-slate-600"><th className="py-2 pr-3 font-medium">Test</th><th className="pr-3 font-medium">Result</th><th className="pr-3 font-medium">Range</th><th className="font-medium">Status</th></tr></thead>
       <tbody>{r.items.map((i: any, k: number) => <tr key={k} className="border-b border-line last:border-0"><td className="py-2 pr-3">{i.test}</td><td className="pr-3">{i.value ?? i.text_value} {i.value != null ? i.unit || "" : ""}</td>
         <td className="pr-3 text-slate-600">{i.ref_low != null || i.ref_high != null ? `${i.ref_low ?? "…"} – ${i.ref_high ?? "…"}` : "—"}</td><td><span className={`rounded-full px-2 py-0.5 text-xs ${flagUi[i.flag][1]}`}>{flagUi[i.flag][0]}</span></td></tr>)}</tbody></table></div>

@@ -102,3 +102,9 @@ def test_logout_revokes_refresh_and_garbage_rejected(client):
     assert client.post("/auth/logout", json={"refresh_token": r}).status_code == 204
     assert client.post("/auth/refresh", json={"refresh_token": r}).status_code == 401
     assert client.post("/auth/refresh", json={"refresh_token": "nope"}).status_code == 401
+def test_symptom_routing(client):
+    a, ha = make_user(client, "a@x.co")
+    def ask(t): return client.post(f"/patients/{a}/symptom-assessment", json={"main_symptom": t, "duration": "4 days"}, headers=ha).json()
+    assert ask("burning while urinating")["suggested_specialty"] == "urology"
+    assert ask("itchy rash, no fever")["urgency"] == "routine"
+    assert ask("fever and chills")["urgency"] == "urgent"

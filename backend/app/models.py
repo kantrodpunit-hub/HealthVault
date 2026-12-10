@@ -89,18 +89,6 @@ class OutcomeStat(Base):
     n_unknown: Mapped[int] = mapped_column(default=0)
     observation_months: Mapped[int] = mapped_column(default=0)
     is_synthetic: Mapped[bool] = mapped_column(Boolean, default=False)
-class CaseSummary(Base):
-    """Anonymised case. Only synthetic data is permitted unless authorised de-identified data is imported."""
-    __tablename__ = "case_summaries"
-    id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
-    symptoms: Mapped[str] = mapped_column(String)
-    diagnosis: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
-    age_band: Mapped[str] = mapped_column(String)      # e.g. "40-49"
-    history: Mapped[str | None] = mapped_column(String, nullable=True)
-    treatment: Mapped[str] = mapped_column(String)
-    outcome: Mapped[str] = mapped_column(String)        # recovered|improved|ongoing|unknown
-    followup_months: Mapped[int | None] = mapped_column(nullable=True)
-    provenance: Mapped[str] = mapped_column(String, default="synthetic")
 class RefreshSession(Base):
     __tablename__ = "refresh_sessions"
     id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
@@ -193,3 +181,13 @@ class DrugSource(Base):
     rows_skipped: Mapped[int] = mapped_column()
     is_sample: Mapped[bool] = mapped_column(Boolean, default=False)
     imported_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+class LabCollection(Base):
+    __tablename__ = "lab_collections"
+    booking_id: Mapped[str] = mapped_column(ForeignKey("lab_bookings.id"), primary_key=True)
+    collected_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
+class LabPrice(Base):
+    __tablename__ = "lab_prices"
+    lab_id: Mapped[str] = mapped_column(ForeignKey("labs.id"), primary_key=True)
+    test_id: Mapped[str] = mapped_column(String, primary_key=True)
+    price: Mapped[int] = mapped_column()   # whole rupees
